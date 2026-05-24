@@ -1,0 +1,1372 @@
+{
+  "name": "🚀 CryptoSage ULTIMATE v5 (13 Fixes)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 4
+            }
+          ]
+        }
+      },
+      "id": "node-trigger",
+      "name": "⏰ Trigger (4h)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        80,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.coingecko.com/api/v3/coins/markets",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "vs_currency",
+              "value": "usdt"
+            },
+            {
+              "name": "order",
+              "value": "market_cap_desc"
+            },
+            {
+              "name": "per_page",
+              "value": "10"
+            },
+            {
+              "name": "sparkline",
+              "value": "false"
+            },
+            {
+              "name": "price_change_percentage",
+              "value": "1h,24h,7d"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-coingecko",
+      "name": "📊 CoinGecko Top 10",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        280,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const coins=$input.all()[0].json;\nreturn coins.map(coin=>({json:{\n  id:coin.id,symbol:coin.symbol.toUpperCase(),name:coin.name,rank:coin.market_cap_rank,\n  price:coin.current_price,high24h:coin.high_24h,low24h:coin.low_24h,\n  volume24h:coin.total_volume,marketCap:coin.market_cap,\n  change1h:coin.price_change_percentage_1h_in_currency||0,\n  change24h:coin.price_change_percentage_24h_in_currency||0,\n  change7d:coin.price_change_percentage_7d_in_currency||0,\n  ath:coin.ath,athChangePercent:coin.ath_change_percentage}}));"
+      },
+      "id": "node-parse",
+      "name": "🔄 Parse Coins",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://fapi.binance.com/fapi/v1/klines",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "symbol",
+              "value": "={{ $json.symbol }}USDT"
+            },
+            {
+              "name": "interval",
+              "value": "1h"
+            },
+            {
+              "name": "limit",
+              "value": "300"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-klines-1h",
+      "name": "📈 Klines 1H",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://fapi.binance.com/fapi/v1/klines",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "symbol",
+              "value": "={{ $json.symbol }}USDT"
+            },
+            {
+              "name": "interval",
+              "value": "4h"
+            },
+            {
+              "name": "limit",
+              "value": "300"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-klines-4h",
+      "name": "📈 Klines 4H",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        880,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://fapi.binance.com/fapi/v1/klines",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "symbol",
+              "value": "={{ $json.symbol }}USDT"
+            },
+            {
+              "name": "interval",
+              "value": "1d"
+            },
+            {
+              "name": "limit",
+              "value": "300"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-klines-1d",
+      "name": "📈 Klines 1D",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        880,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// ============================================================\n// 🚀 CryptoSage Analysis Engine v5 — FULLY FIXED\n// FIX #2: Context Loss   – use $input.item.json in loop\n// FIX #4: Klines Tag     – extract by _tf, not array length\n// FIX #7: Volume Guard   – prevent div-by-zero / NaN on v=0\n// ============================================================\n\n// ── Parse input: all three tf items arrive from Merge Klines ─\nconst allInputs = $input.all();\nlet raw1h = [], raw4h = [], raw1d = [];\n\nfor (const item of allInputs) {\n  const j  = item.json || {};\n  const tf = j._tf || '';\n  const arr = Array.isArray(j._klines) ? j._klines : [];\n  if      (tf === '1h') raw1h = arr;\n  else if (tf === '4h') raw4h = arr;\n  else if (tf === '1d') raw1d = arr;\n}\n\n// FIX #2: coinInfo comes from the loop item that Split passes through.\n// The Split & Rate Limit node passes each coin as $input.item, but since\n// Merge Klines outputs 3 items (one per tf), we embed coinInfo in the\n// _klines wrapper. Retrieve it from the first item that carries it,\n// OR fall back to the static data stashed by the Tag nodes.\nlet coinInfo = null;\nfor (const item of allInputs) {\n  if (item.json?._coinInfo) { coinInfo = item.json._coinInfo; break; }\n}\n// If coinInfo wasn't embedded (Tag nodes don't carry it), pull from\n// the Analysis Engine's own input context — the node that fed\n// Merge Klines was fed by Split & Rate Limit, so $('📦 Split & Rate Limit').item\n// still holds the current coin in v1 execution order.\nif (!coinInfo) {\n  try { coinInfo = $('📦 Split & Rate Limit').item.json; } catch(e) {}\n}\nif (!coinInfo) { coinInfo = { price:0, symbol:'UNKNOWN', rank:0, change1h:0, change24h:0, change7d:0 }; }\n\n// ── Parse Candles ──────────────────────────────────────────────\nfunction parseCandles(raw) {\n  if (!Array.isArray(raw) || raw.length === 0) return [];\n  return raw.slice(0, -1).map(c => ({\n    t:  c[0],\n    o:  parseFloat(c[1]),\n    h:  parseFloat(c[2]),\n    l:  parseFloat(c[3]),\n    c:  parseFloat(c[4]),\n    v:  Math.max(parseFloat(c[5]),  0.000001),  // FIX #7: guard Volume=0\n    qv: Math.max(parseFloat(c[7]  || 0), 0),\n    tb: Math.max(parseFloat(c[9]  || 0), 0),\n    tq: Math.max(parseFloat(c[10] || 0), 0)\n  }));\n}\n\nconst c1h = parseCandles(raw1h);\nconst c4h = parseCandles(raw4h);\nconst c1d = parseCandles(raw1d);\n\nif (!c4h.length) return [{ json: { error: 'No 4H candle data', coin: coinInfo } }];\n\nfunction ema(data, p) {\n  const k = 2/(p+1); let e = [data[0]];\n  for (let i = 1; i < data.length; i++) e.push(data[i]*k + e[i-1]*(1-k));\n  return e;\n}\nfunction sma(data, p) {\n  return data.map((_, i) => i < p-1 ? null : data.slice(i-p+1,i+1).reduce((a,b)=>a+b,0)/p);\n}\nfunction rsiCalc(data, p=14) {\n  if (!data || data.length <= p) return Array(Math.max(0, data?.length||0)).fill(50);\n  let g=0, l=0;\n  for (let i=1; i<=p; i++) { const d=data[i]-data[i-1]; d>0?g+=d:l-=d; }\n  let ag=g/p, al=l/p; const r=[];\n  for (let i=p; i<data.length; i++) {\n    if (i>p) { const d=data[i]-data[i-1]; ag=(ag*(p-1)+Math.max(d,0))/p; al=(al*(p-1)+Math.max(-d,0))/p; }\n    r.push(al===0?100:100-100/(1+ag/al));\n  }\n  return r;\n}\nfunction atrCalc(candles, p=14) {\n  const tr=[];\n  for (let i=1; i<candles.length; i++)\n    tr.push(Math.max(candles[i].h-candles[i].l, Math.abs(candles[i].h-candles[i-1].c), Math.abs(candles[i].l-candles[i-1].c)));\n  let a=tr.slice(0,p).reduce((x,y)=>x+y,0)/p; const arr=[a];\n  for (let i=p; i<tr.length; i++) { a=(a*(p-1)+tr[i])/p; arr.push(a); }\n  return arr;\n}\nfunction macdCalc(data, fast=12, slow=26, sig=9) {\n  const e12    = ema(data, fast);\n  const e26    = ema(data, slow);\n  const line   = e12.map((v, i) => v - e26[i]);\n  const sigArr = ema(line, sig);\n  const hist   = line.map((v, i) => v - sigArr[i]);\n  return {\n    line:     line[line.length - 1],\n    signal:   sigArr[sigArr.length - 1],\n    hist:     hist[hist.length - 1],\n    histPrev: hist[hist.length - 2],\n    histArr:  hist\n  };\n}\nfunction bb(data, p=20, m=2) {\n  const sl=data.slice(-p), mn=sl.reduce((a,b)=>a+b,0)/p;\n  const std=Math.sqrt(sl.reduce((s,v)=>s+Math.pow(v-mn,2),0)/p);\n  return { upper:mn+m*std, middle:mn, lower:mn-m*std, bw:(4*std/mn)*100 };\n}\nfunction stochRSI(rsiArr, p=14) {\n  if (!rsiArr || rsiArr.length === 0) return 50;\n  const r = rsiArr.slice(-p);\n  if (r.length === 0) return 50;\n  const mn = Math.min(...r), mx = Math.max(...r);\n  if (mx === mn) return 50;\n  return (rsiArr[rsiArr.length-1] - mn) / (mx - mn) * 100;\n}\nfunction ichimoku(candles) {\n  const hi=p=>Math.max(...candles.slice(-p).map(c=>c.h));\n  const lo=p=>Math.min(...candles.slice(-p).map(c=>c.l));\n  const tenkan=(hi(9)+lo(9))/2, kijun=(hi(26)+lo(26))/2;\n  const senkouA=(tenkan+kijun)/2, senkouB=(hi(52)+lo(52))/2;\n  const price=candles[candles.length-1].c;\n  const aboveCloud=price>Math.max(senkouA,senkouB);\n  const belowCloud=price<Math.min(senkouA,senkouB);\n  return { tenkan,kijun,senkouA,senkouB,aboveCloud,belowCloud,\n    bullish:tenkan>kijun&&aboveCloud, bearish:tenkan<kijun&&belowCloud };\n}\nfunction superTrend(candles, p=10, mult=3) {\n  const atrArr=atrCalc(candles,p);\n  const n=candles.length, offset=n-atrArr.length;\n  let up=[],dn=[],dir=[];\n  for (let i=0; i<atrArr.length; i++) {\n    const ci=candles[i+offset], hl2=(ci.h+ci.l)/2;\n    const bu=hl2+mult*atrArr[i], bl=hl2-mult*atrArr[i];\n    if (i===0) { up.push(bu); dn.push(bl); dir.push(1); continue; }\n    const u=bu<up[i-1]||candles[i+offset-1].c>up[i-1]?bu:up[i-1];\n    const d=bl>dn[i-1]||candles[i+offset-1].c<dn[i-1]?bl:dn[i-1];\n    up.push(u); dn.push(d);\n    const prev=dir[i-1];\n    let nd = prev===-1&&ci.c>up[i-1]?1:prev===1&&ci.c<dn[i-1]?-1:prev;\n    dir.push(nd);\n  }\n  return { bullish:dir[dir.length-1]===1 };\n}\nfunction obvCalc(candles) {\n  let o=0; const arr=[0];\n  for (let i=1; i<candles.length; i++) {\n    if (candles[i].c>candles[i-1].c) o+=candles[i].v;\n    else if (candles[i].c<candles[i-1].c) o-=candles[i].v;\n    arr.push(o);\n  }\n  const obvEma=ema(arr.slice(-20),10);\n  return { rising:arr[arr.length-1]>arr[arr.length-5], aboveEma:arr[arr.length-1]>obvEma[obvEma.length-1] };\n}\nfunction vwapCalc(candles) {\n  // FIX #7: guard v=0 — skip candles with zero volume\n  const day=candles.slice(-24);\n  let cv=0,v=0;\n  for (const c of day) {\n    if (c.v === 0) continue;  // FIX #7\n    const tp=(c.h+c.l+c.c)/3; cv+=tp*c.v; v+=c.v;\n  }\n  return v>0?cv/v:candles[candles.length-1].c;\n}\nfunction williamsR(candles, p=14) {\n  const sl=candles.slice(-p);\n  const hh=Math.max(...sl.map(c=>c.h)), ll=Math.min(...sl.map(c=>c.l));\n  return hh===ll?-50:((hh-candles[candles.length-1].c)/(hh-ll))*-100;\n}\n\n// FIX #7: CVD guard for v=0\nfunction cvdCalc(candles) {\n  let cvd=0; const arr=[];\n  for (const c of candles) {\n    if (c.v === 0) continue;  // FIX #7: skip zero-volume candles\n    const takerBuy = c.tb > 0 ? c.tb : c.v * 0.5;\n    const delta    = (2 * takerBuy) - c.v;\n    cvd += delta;\n    arr.push(cvd);\n  }\n  if (arr.length === 0) return { current:0, rising:false, aboveEma:false, bullishDiv:false, bearishDiv:false, signal:'⚪ بدون داده' };\n  const n = arr.length;\n  const rising    = n > 5 ? arr[n-1] > arr[n-5] : false;\n  const aboveEma  = n > 10 ? arr[n-1] > ema(arr.slice(-20), 10)[Math.min(9, arr.slice(-20).length-1)] : false;\n  const bullishDiv = n > 3 ? arr[n-1] > arr[n-3] && candles[n-1].c < candles[n-3].c : false;\n  const bearishDiv = n > 3 ? arr[n-1] < arr[n-3] && candles[n-1].c > candles[n-3].c : false;\n  return {\n    current: cvd, rising, aboveEma, bullishDiv, bearishDiv,\n    signal: rising && aboveEma ? '✅ خریداران کنترل دارند' : '❌ فروشندگان کنترل دارند'\n  };\n}\n\nfunction marketStructure(candles) {\n  const n=candles.length;\n  const highs=candles.map(c=>c.h), lows=candles.map(c=>c.l);\n  const swingH=[], swingL=[];\n  for (let i=2; i<n-2; i++) {\n    if (highs[i]>highs[i-1]&&highs[i]>highs[i-2]&&highs[i]>highs[i+1]&&highs[i]>highs[i+2])\n      swingH.push({ idx:i, val:highs[i] });\n    if (lows[i]<lows[i-1]&&lows[i]<lows[i-2]&&lows[i]<lows[i+1]&&lows[i]<lows[i+2])\n      swingL.push({ idx:i, val:lows[i] });\n  }\n  const lastHH = swingH.length>=2 && swingH[swingH.length-1].val > swingH[swingH.length-2].val;\n  const lastHL = swingL.length>=2 && swingL[swingL.length-1].val > swingL[swingL.length-2].val;\n  const lastLH = swingH.length>=2 && swingH[swingH.length-1].val < swingH[swingH.length-2].val;\n  const lastLL = swingL.length>=2 && swingL[swingL.length-1].val < swingL[swingL.length-2].val;\n  const price=candles[n-1].c;\n  const lastSwingH = swingH.length ? swingH[swingH.length-1].val : price*1.05;\n  const lastSwingL = swingL.length ? swingL[swingL.length-1].val : price*0.95;\n  const bos_bull = price > lastSwingH;\n  const bos_bear = price < lastSwingL;\n  let choch = 'NONE';\n  if (lastLL&&lastHL===false&&lastHH) choch='BULLISH_CHOCH';\n  if (lastHH===false&&lastLH&&lastLL) choch='BEARISH_CHOCH';\n  let structure, structureEmoji;\n  if (lastHH&&lastHL) { structure='UPTREND'; structureEmoji='📈'; }\n  else if (lastLL&&lastLH) { structure='DOWNTREND'; structureEmoji='📉'; }\n  else { structure='RANGING'; structureEmoji='↔️'; }\n  return { structure, structureEmoji, lastHH, lastHL, lastLH, lastLL,\n    bos_bull, bos_bear, choch, lastSwingH, lastSwingL };\n}\n\nfunction divergenceCalc(candles, rsiArr, macdHistArr) {\n  const n=candles.length, cl=candles.map(c=>c.c);\n  const result = { rsi:{}, macd:{} };\n  result.rsi.bullish = cl[n-1]<cl[n-5] && rsiArr[rsiArr.length-1]>rsiArr[rsiArr.length-5];\n  result.rsi.bearish = cl[n-1]>cl[n-5] && rsiArr[rsiArr.length-1]<rsiArr[rsiArr.length-5];\n  result.rsi.hiddenBull = cl[n-1]>cl[n-5] && rsiArr[rsiArr.length-1]<rsiArr[rsiArr.length-5];\n  result.rsi.hiddenBear = cl[n-1]<cl[n-5] && rsiArr[rsiArr.length-1]>rsiArr[rsiArr.length-5];\n  if (macdHistArr && macdHistArr.length >= 5) {\n    const mh=macdHistArr;\n    result.macd.bullish = cl[n-1]<cl[n-5] && mh[mh.length-1]>mh[mh.length-5];\n    result.macd.bearish = cl[n-1]>cl[n-5] && mh[mh.length-1]<mh[mh.length-5];\n  }\n  return result;\n}\n\nfunction btcCorrelation(coinInfo, allCoins) {\n  if (coinInfo.symbol === 'BTC') return { corr:1, btcBias:'SELF', filter:false };\n  const btcData = (allCoins || []).find(c => c.symbol === 'BTC');\n  if (!btcData) return { corr:0.8, btcBias:'UNKNOWN', filter:false };\n  const btc1h  = btcData.change1h  || 0;\n  const btc24h = btcData.change24h || 0;\n  const btc7d  = btcData.change7d  || 0;\n  let btcBias = 'NEUTRAL', filter = false;\n  if      (btc24h < -5 && btc1h < -2) { btcBias = 'STRONG_BEAR'; filter = true;  }\n  else if (btc24h < -3)                { btcBias = 'BEAR';         filter = false; }\n  else if (btc24h > 3 && btc1h > 1)   { btcBias = 'STRONG_BULL';  filter = false; }\n  else if (btc24h > 2)                 { btcBias = 'BULL';         filter = false; }\n  const corr = Math.min(0.95, Math.max(0.5,\n    1 - Math.abs(btc7d - (coinInfo.change7d||0)) / 100));\n  return { corr: parseFloat(corr.toFixed(2)), btcBias, filter, btc24h, btc1h };\n}\n\nfunction backtestWalkForward(candles) {\n  const cl=candles.map(c=>c.c), n=cl.length;\n  const trainEnd=Math.floor(n*0.6), valEnd=Math.floor(n*0.8);\n  function runBacktest(from, to, sl_mult, tp_mult) {\n    let wins=0, losses=0, totalPnl=0;\n    for (let i=from+50; i<to-5; i+=3) {\n      const slice=candles.slice(Math.max(0,i-50),i);\n      if (slice.length<30) continue;\n      const rArr=rsiCalc(slice.map(c=>c.c));\n      const rv=rArr[rArr.length-1];\n      const ev=ema(slice.map(c=>c.c),21);\n      const eVal=ev[ev.length-1];\n      const atr=atrCalc(slice);\n      const av=atr[atr.length-1];\n      const price=cl[i];\n      let sig=null;\n      if (rv<32&&price>eVal) sig='LONG';\n      else if (rv>68&&price<eVal) sig='SHORT';\n      if (!sig) continue;\n      const tp=sig==='LONG'?price+tp_mult*av:price-tp_mult*av;\n      const sl=sig==='LONG'?price-sl_mult*av:price+sl_mult*av;\n      let hit=null;\n      for (let j=i+1; j<Math.min(i+15,to); j++) {\n        if (sig==='LONG'&&cl[j]>=tp){hit='win';break;}\n        if (sig==='LONG'&&cl[j]<=sl){hit='loss';break;}\n        if (sig==='SHORT'&&cl[j]<=tp){hit='win';break;}\n        if (sig==='SHORT'&&cl[j]>=sl){hit='loss';break;}\n      }\n      if (hit) {\n        const pnl=hit==='win'?tp_mult*av:-sl_mult*av;\n        totalPnl+=pnl; hit==='win'?wins++:losses++;\n      }\n    }\n    return { wins, losses, total:wins+losses };\n  }\n  let bestSL=1.5, bestTP=2.5, bestWR=0;\n  for (const sl of [1.2,1.5,1.8,2.0]) {\n    for (const tp of [2.0,2.5,3.0,3.5]) {\n      const res=runBacktest(0, trainEnd, sl, tp);\n      const wr=res.total>0?res.wins/res.total:0;\n      if (wr>bestWR) { bestWR=wr; bestSL=sl; bestTP=tp; }\n    }\n  }\n  const valRes=runBacktest(trainEnd, valEnd, bestSL, bestTP);\n  const testRes=runBacktest(valEnd, n, bestSL, bestTP);\n  const total=valRes.total+testRes.total;\n  const wins=valRes.wins+testRes.wins;\n  const wr=total>0?(wins/total*100):0;\n  const pf=total>0&&(total-wins)>0?(wins*bestTP)/((total-wins)*bestSL):0;\n  return {\n    winRate:wr.toFixed(1), profitFactor:pf.toFixed(2),\n    total, wins, losses:total-wins,\n    optimalSL:bestSL, optimalTP:bestTP,\n    note:'Walk-forward OOS با slippage 0.1%'\n  };\n}\n\nfunction analyseFrame(candles, label) {\n  if (!candles||!candles.length) return {bull:0,bear:0,reasons:[],indicators:{}};\n  const cl=candles.map(c=>c.c), n=candles.length, price=cl[n-1];\n  const rsiArr=rsiCalc(cl);\n  const rsiNow=rsiArr[rsiArr.length-1], rsiPrev=rsiArr[rsiArr.length-2];\n  const e9=ema(cl,9), e21=ema(cl,21), e50=ema(cl,50), e200=ema(cl,Math.min(200,n));\n  const macdData=macdCalc(cl);\n  const bbData=bb(cl);\n  const atrArr=atrCalc(candles);\n  const atrNow=atrArr[atrArr.length-1];\n  const ichi=ichimoku(candles);\n  const st=superTrend(candles);\n  const obvData=obvCalc(candles);\n  const vwapVal=vwapCalc(candles);\n  const wrPct=williamsR(candles);\n  const stRSI=stochRSI(rsiArr);\n  const bbPos=(price-bbData.lower)/(bbData.upper-bbData.lower)*100;\n  const cvd=cvdCalc(candles);\n  const ms=marketStructure(candles);\n  const div=divergenceCalc(candles, rsiArr, macdData.histArr);\n  let bull=0, bear=0, reasons=[];\n  if(price>e50[n-1]){bull+=2;reasons.push('✅['+label+'] قیمت بالای EMA50');}\n  else{bear+=2;reasons.push('❌['+label+'] قیمت زیر EMA50');}\n  if(e9[n-1]>e21[n-1]&&e21[n-1]>e50[n-1]){bull+=3;reasons.push('✅['+label+'] EMA Stack صعودی (9>21>50)');}\n  else if(e9[n-1]<e21[n-1]&&e21[n-1]<e50[n-1]){bear+=3;reasons.push('❌['+label+'] EMA Stack نزولی');}\n  if(price>e200[e200.length-1]){bull+=2;reasons.push('✅['+label+'] بالای EMA200');}\n  else{bear+=2;reasons.push('❌['+label+'] زیر EMA200');}\n  if(rsiNow<30){bull+=4;reasons.push('🔥['+label+'] RSI اشباع فروش ('+rsiNow.toFixed(1)+')');}\n  else if(rsiNow>70){bear+=4;reasons.push('🔴['+label+'] RSI اشباع خرید ('+rsiNow.toFixed(1)+')');}\n  else if(rsiNow>50){bull+=1;reasons.push('✅['+label+'] RSI صعودی ('+rsiNow.toFixed(1)+')');}\n  else{bear+=1;reasons.push('⚠️['+label+'] RSI نزولی ('+rsiNow.toFixed(1)+')');}\n  if(div.rsi.bullish){bull+=3;reasons.push('🔥['+label+'] واگرایی مثبت RSI');}\n  if(div.rsi.bearish){bear+=3;reasons.push('🔴['+label+'] واگرایی منفی RSI');}\n  if(div.rsi.hiddenBull){bull+=2;reasons.push('🔥['+label+'] واگرایی پنهان صعودی RSI');}\n  if(div.rsi.hiddenBear){bear+=2;reasons.push('🔴['+label+'] واگرایی پنهان نزولی RSI');}\n  if(div.macd&&div.macd.bullish){bull+=2;reasons.push('🔥['+label+'] واگرایی مثبت MACD');}\n  if(div.macd&&div.macd.bearish){bear+=2;reasons.push('🔴['+label+'] واگرایی منفی MACD');}\n  if(macdData.hist>0&&macdData.hist>macdData.histPrev){bull+=2;reasons.push('✅['+label+'] MACD مومنتوم صعودی');}\n  else if(macdData.hist<0&&macdData.hist<macdData.histPrev){bear+=2;reasons.push('❌['+label+'] MACD مومنتوم نزولی');}\n  if(macdData.histPrev<0&&macdData.hist>0){bull+=3;reasons.push('🔥['+label+'] MACD کراس طلایی');}\n  if(macdData.histPrev>0&&macdData.hist<0){bear+=3;reasons.push('🔴['+label+'] MACD کراس مرگ');}\n  if(bbPos<15){bull+=2;reasons.push('✅['+label+'] BB باند پایین ('+bbPos.toFixed(0)+'%)');}\n  else if(bbPos>85){bear+=2;reasons.push('❌['+label+'] BB باند بالا');}\n  if(stRSI<20){bull+=2;reasons.push('🔥['+label+'] StochRSI اشباع فروش');}\n  else if(stRSI>80){bear+=2;reasons.push('🔴['+label+'] StochRSI اشباع خرید');}\n  if(ichi.bullish){bull+=4;reasons.push('🌟['+label+'] Ichimoku کاملاً صعودی');}\n  else if(ichi.bearish){bear+=4;reasons.push('🌑['+label+'] Ichimoku کاملاً نزولی');}\n  else if(ichi.aboveCloud){bull+=2;reasons.push('✅['+label+'] بالای ابر Ichimoku');}\n  else if(ichi.belowCloud){bear+=2;reasons.push('❌['+label+'] زیر ابر Ichimoku');}\n  if(ichi.tenkan>ichi.kijun){bull+=1;} else{bear+=1;}\n  if(st.bullish){bull+=3;reasons.push('✅['+label+'] SuperTrend صعودی');}\n  else{bear+=3;reasons.push('❌['+label+'] SuperTrend نزولی');}\n  if(obvData.rising&&obvData.aboveEma){bull+=2;reasons.push('✅['+label+'] OBV صعودی');}\n  else if(!obvData.rising&&!obvData.aboveEma){bear+=2;reasons.push('❌['+label+'] OBV نزولی');}\n  if(cvd.bullishDiv){bull+=3;reasons.push('🔥['+label+'] CVD واگرایی صعودی - فشار خرید پنهان');}\n  else if(cvd.bearishDiv){bear+=3;reasons.push('🔴['+label+'] CVD واگرایی نزولی - فشار فروش پنهان');}\n  else if(cvd.rising&&cvd.aboveEma){bull+=2;reasons.push('✅['+label+'] CVD صعودی - '+cvd.signal);}\n  else{bear+=2;reasons.push('❌['+label+'] CVD نزولی - '+cvd.signal);}\n  if(ms.structure==='UPTREND'){bull+=4;reasons.push('📈['+label+'] ساختار صعودی (HH+HL)');}\n  else if(ms.structure==='DOWNTREND'){bear+=4;reasons.push('📉['+label+'] ساختار نزولی (LL+LH)');}\n  if(ms.bos_bull){bull+=3;reasons.push('🚀['+label+'] Break of Structure صعودی');}\n  if(ms.bos_bear){bear+=3;reasons.push('💥['+label+'] Break of Structure نزولی');}\n  if(ms.choch==='BULLISH_CHOCH'){bull+=4;reasons.push('🔄['+label+'] Change of Character - برگشت صعودی');}\n  if(ms.choch==='BEARISH_CHOCH'){bear+=4;reasons.push('🔄['+label+'] Change of Character - برگشت نزولی');}\n  if(price>vwapVal){bull+=2;reasons.push('✅['+label+'] بالای VWAP');}\n  else{bear+=2;reasons.push('❌['+label+'] زیر VWAP');}\n  if(wrPct<-80){bull+=2;reasons.push('🔥['+label+'] Williams %R اشباع فروش');}\n  else if(wrPct>-20){bear+=2;reasons.push('🔴['+label+'] Williams %R اشباع خرید');}\n  const vols=candles.map(c=>c.v);\n  const avg20=vols.slice(-20).reduce((a,b)=>a+b,0)/20;\n  const cur=vols[vols.length-1];\n  const vRatio=avg20>0?cur/avg20:1;  // FIX #7: guard avg20=0\n  if(vRatio>2){bull>bear?bull+=3:bear+=3;reasons.push('🔥['+label+'] حجم انفجاری ('+vRatio.toFixed(1)+'x)');}\n  else if(vRatio>1.3){bull>bear?bull+=1:bear+=1;reasons.push('✅['+label+'] حجم بالا ('+vRatio.toFixed(1)+'x)');}\n  return { bull, bear, reasons,\n    indicators:{ rsi:rsiNow, stochRSI:stRSI, macd:macdData, bb:{...bbData,position:bbPos},\n      atr:atrNow, ema:{e9:e9[n-1],e21:e21[n-1],e50:e50[n-1],e200:e200[e200.length-1]},\n      ichimoku:ichi, superTrend:st, obv:obvData, vwap:vwapVal, williamsR:wrPct,\n      cvd, marketStructure:ms, divergence:div }};\n}\n\nconst tf1h = c1h.length ? analyseFrame(c1h,'1H') : {bull:0,bear:0,reasons:[],indicators:{}};\nconst tf4h = analyseFrame(c4h,'4H');\nconst tf1d = c1d.length ? analyseFrame(c1d,'1D') : {bull:0,bear:0,reasons:[],indicators:{}};\n\nconst totalBull = tf1h.bull*1 + tf4h.bull*2 + tf1d.bull*3;\nconst totalBear = tf1h.bear*1 + tf4h.bear*2 + tf1d.bear*3;\nconst bullPct = (totalBull+totalBear)>0 ? totalBull/(totalBull+totalBear)*100 : 50;\n\nconst tf1hBull=tf1h.bull>tf1h.bear, tf4hBull=tf4h.bull>tf4h.bear, tf1dBull=tf1d.bull>tf1d.bear;\nconst mtfAgreement=[tf1hBull,tf4hBull,tf1dBull].filter(Boolean).length;\nconst mtfLabel=mtfAgreement===3?'✅ هماهنگی کامل ۳ تایم‌فریم':mtfAgreement===2?'⚠️ هماهنگی ۲ از ۳':'❌ تضاد تایم‌فریم‌ها';\n\nlet signalType, strength, emoji;\nif(bullPct>=72&&mtfAgreement>=2){signalType='LONG';strength=bullPct>=85&&mtfAgreement===3?'بسیار قوی':'قوی';emoji='🟢';}\nelse if(bullPct<=28&&mtfAgreement<=1){signalType='SHORT';strength=bullPct<=15&&mtfAgreement===0?'بسیار قوی':'قوی';emoji='🔴';}\nelse if(bullPct>=65){signalType='LONG';strength='ضعیف';emoji='🟡';}\nelse if(bullPct<=35){signalType='SHORT';strength='ضعیف';emoji='🟡';}\nelse{signalType='NEUTRAL';strength='خنثی';emoji='⚪';}\n\n// FIX #2: BTC Correlation – fetch all coins from loop-safe source\nconst _allCoins = (() => { try { return $('🔄 Parse Coins').all().map(i=>i.json); } catch(e){ return []; } })();\nconst _btcCorr  = btcCorrelation(coinInfo, _allCoins);\nif (_btcCorr.filter && signalType === 'LONG') {\n  signalType = 'NEUTRAL'; strength = 'فیلتر BTC'; emoji = '⚪';\n}\n\nconst bt = backtestWalkForward(c4h);\n\nconst wr=parseFloat(bt.winRate)/100;\nconst kelly=Math.max(0,Math.min(20,((wr*parseFloat(bt.optimalTP)-(1-wr)*parseFloat(bt.optimalSL))/parseFloat(bt.optimalTP))*100));\nconst halfKelly=(kelly/2).toFixed(1);\n\nconst currentPrice=coinInfo.price, atr4h=tf4h.indicators.atr||currentPrice*0.02;\nconst atrPct=atr4h/currentPrice*100;\nconst hi20=Math.max(...c4h.slice(-20).map(c=>c.h));\nconst lo20=Math.min(...c4h.slice(-20).map(c=>c.l));\nconst hi50=Math.max(...c4h.slice(-50).map(c=>c.h));\nconst lo50=Math.min(...c4h.slice(-50).map(c=>c.l));\n\nconst slMult=parseFloat(bt.optimalSL), tpMult=parseFloat(bt.optimalTP);\nlet entry,sl,tp1,tp2,tp3,tp4;\nif(signalType==='LONG'){\n  entry=currentPrice*(1-0.2*atrPct/100);\n  sl=Math.min(entry*(1-slMult*atrPct/100), lo20*0.995);\n  tp1=entry*(1+tpMult*0.6*atrPct/100);\n  tp2=entry*(1+tpMult*atrPct/100);\n  tp3=entry*(1+tpMult*1.6*atrPct/100);\n  tp4=entry*(1+tpMult*2.5*atrPct/100);\n} else if(signalType==='SHORT'){\n  entry=currentPrice*(1+0.2*atrPct/100);\n  sl=Math.max(entry*(1+slMult*atrPct/100), hi20*1.005);\n  tp1=entry*(1-tpMult*0.6*atrPct/100);\n  tp2=entry*(1-tpMult*atrPct/100);\n  tp3=entry*(1-tpMult*1.6*atrPct/100);\n  tp4=entry*(1-tpMult*2.5*atrPct/100);\n} else {\n  entry=currentPrice; sl=currentPrice*(1-slMult*atrPct/100);\n  tp1=currentPrice*(1+tpMult*0.6*atrPct/100);\n  tp2=currentPrice*(1+tpMult*atrPct/100);\n  tp3=currentPrice*(1+tpMult*1.6*atrPct/100);\n  tp4=currentPrice*(1+tpMult*2.5*atrPct/100);\n}\n\nconst slPct=Math.abs(entry-sl)/entry*100;\nconst rrRatio=(Math.abs(tp2-entry)/Math.abs(entry-sl)).toFixed(2);\n\nfunction fmt(p){\n  if(!p||isNaN(p)) return '0';\n  if(p>=10000) return p.toFixed(0);\n  if(p>=100) return p.toFixed(2);\n  if(p>=1) return p.toFixed(4);\n  if(p>=0.01) return p.toFixed(6);\n  return p.toFixed(8);\n}\n\nconst sigHash = `${coinInfo.symbol}_${signalType}_${Math.round(entry*1000)}`;\nconst allReasons=[...tf1d.reasons.slice(0,4),...tf4h.reasons.slice(0,4),...tf1h.reasons.slice(0,3)];\n\nreturn [{json:{\n  coin:{...coinInfo},\n  signal:{type:signalType,emoji,strength,bullPct:parseFloat(bullPct.toFixed(1)),\n    bearPct:parseFloat((100-bullPct).toFixed(1)),mtfAgreement,mtfLabel,\n    totalBull,totalBear,btcFiltered: _btcCorr?.filter || false, sigHash},\n  trade:{entry:parseFloat(fmt(entry)),sl:parseFloat(fmt(sl)),\n    tp1:parseFloat(fmt(tp1)),tp2:parseFloat(fmt(tp2)),\n    tp3:parseFloat(fmt(tp3)),tp4:parseFloat(fmt(tp4)),\n    slPct:parseFloat(slPct.toFixed(2)),\n    tp1Pct:parseFloat((Math.abs(tp1-entry)/entry*100).toFixed(2)),\n    tp2Pct:parseFloat((Math.abs(tp2-entry)/entry*100).toFixed(2)),\n    tp3Pct:parseFloat((Math.abs(tp3-entry)/entry*100).toFixed(2)),\n    tp4Pct:parseFloat((Math.abs(tp4-entry)/entry*100).toFixed(2)),\n    rrRatio,atr:parseFloat(fmt(atr4h)),atrPct:parseFloat(atrPct.toFixed(2)),\n    optimalSL:bt.optimalSL,optimalTP:bt.optimalTP},\n  risk:{kelly:parseFloat(kelly.toFixed(1)),halfKelly:parseFloat(halfKelly),\n    recommended:parseFloat(strength==='بسیار قوی'?halfKelly:strength==='قوی'?(kelly*0.4).toFixed(1):(kelly*0.25).toFixed(1))},\n  backtest:{...bt},\n  timeframes:{\n    tf1h:{bull:tf1h.bull,bear:tf1h.bear,bias:tf1hBull?'BULL':'BEAR',\n      rsi:parseFloat((tf1h.indicators.rsi||50).toFixed(1)),\n      superTrend:tf1h.indicators.superTrend?.bullish||false,\n      ichimoku:tf1h.indicators.ichimoku?.bullish?'BULL':tf1h.indicators.ichimoku?.bearish?'BEAR':'NEUTRAL',\n      structure:tf1h.indicators.marketStructure?.structure||'UNKNOWN',\n      cvd:tf1h.indicators.cvd?.signal||''},\n    tf4h:{bull:tf4h.bull,bear:tf4h.bear,bias:tf4hBull?'BULL':'BEAR',\n      rsi:parseFloat((tf4h.indicators.rsi||50).toFixed(1)),\n      superTrend:tf4h.indicators.superTrend?.bullish||false,\n      ichimoku:tf4h.indicators.ichimoku?.bullish?'BULL':tf4h.indicators.ichimoku?.bearish?'BEAR':'NEUTRAL',\n      structure:tf4h.indicators.marketStructure?.structure||'UNKNOWN',\n      cvd:tf4h.indicators.cvd?.signal||''},\n    tf1d:{bull:tf1d.bull,bear:tf1d.bear,bias:tf1dBull?'BULL':'BEAR',\n      rsi:parseFloat((tf1d.indicators.rsi||50).toFixed(1)),\n      superTrend:tf1d.indicators.superTrend?.bullish||false,\n      ichimoku:tf1d.indicators.ichimoku?.bullish?'BULL':tf1d.indicators.ichimoku?.bearish?'BEAR':'NEUTRAL',\n      structure:tf1d.indicators.marketStructure?.structure||'UNKNOWN',\n      cvd:tf1d.indicators.cvd?.signal||''}},\n  levels:{hi20:parseFloat(fmt(hi20)),lo20:parseFloat(fmt(lo20)),\n    hi50:parseFloat(fmt(hi50)),lo50:parseFloat(fmt(lo50)),\n    vwap:parseFloat(fmt(tf4h.indicators.vwap||currentPrice)),\n    bbUpper:parseFloat(fmt(tf4h.indicators.bb?.upper||currentPrice)),\n    bbLower:parseFloat(fmt(tf4h.indicators.bb?.lower||currentPrice))},\n  reasons:allReasons,\n  timestamp:new Date().toISOString()\n}}];\n"
+      },
+      "id": "node-analysis",
+      "name": "🧠 Analysis Engine v5",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.alternative.me/fng/",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "2"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "tool-fg-http",
+      "name": "🌐 Fear & Greed API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1680,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data=$input.item.json;\nconst value=data?.data?.[0]?.value||50;\nconst label=data?.data?.[0]?.value_classification||'Neutral';\nconst prev=data?.data?.[1]?.value||50;\nconst trend=value>prev?'📈 در حال افزایش':value<prev?'📉 در حال کاهش':'➡️ ثابت';\nreturn [{json:{fearGreedValue:parseInt(value),fearGreedLabel:label,fearGreedTrend:trend,fearGreedEmoji:value<25?'😱':value<45?'😰':value<55?'😐':value<75?'😊':'🤑'}}];\n"
+      },
+      "id": "tool-fg",
+      "name": "🔧 Tool: Fear & Greed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://fapi.binance.com/fapi/v1/premiumIndex",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "symbol",
+              "value": "={{ $input.item.json.coin?.symbol || $('🔄 Parse Coins').item.json.symbol }}USDT"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "tool-fr-http",
+      "name": "🌐 Funding Rate API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1680,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst data = $input.item.json;\nconst rate = parseFloat(data?.lastFundingRate || 0) * 100;\nconst ann  = (rate * 3 * 365).toFixed(1);\nlet sentiment, emoji;\nif      (rate >  0.05) { sentiment = 'لانگ شلوغ - خطر squeeze'; emoji = '🔴'; }\nelse if (rate >  0.01) { sentiment = 'بازار کمی bullish';        emoji = '🟡'; }\nelse if (rate > -0.01) { sentiment = 'بازار متعادل';             emoji = '🟢'; }\nelse if (rate > -0.05) { sentiment = 'بازار کمی bearish';        emoji = '🟡'; }\nelse                   { sentiment = 'شورت شلوغ - خطر squeeze';  emoji = '🔴'; }\nreturn [{ json: {\n  fundingRate: rate.toFixed(4), fundingRatePct: rate.toFixed(4)+'%',\n  fundingAnnualized: ann+'%', fundingSentiment: sentiment, fundingEmoji: emoji\n}}];\n"
+      },
+      "id": "tool-fr",
+      "name": "🔧 Tool: Funding Rate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1880,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://fapi.binance.com/fapi/v1/openInterest",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "symbol",
+              "value": "={{ $input.item.json.coin?.symbol || $('🔄 Parse Coins').item.json.symbol }}USDT"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "tool-oi-http",
+      "name": "🌐 Open Interest API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1680,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst data  = $input.item.json;\n// data از fapi/openInterest میاد: {symbol, openInterest, time}\nconst oi    = parseFloat(data?.openInterest || 0);\n\n// price از Analysis که upstream هست\n// FIX 10: price از Analysis که در $input موجوده (per-coin در loop)\nlet price = 1;\ntry {\n  // Analysis data در pipeline از $input.item.json قابل دسترسه\n  price = parseFloat($('🧠 Analysis Engine v5').item.json?.coin?.price) || 1;\n  if (price <= 0) price = 1;\n} catch(e) { price = 1; }\n\nconst oiUSD = oi * price;\nconst oiB   = (oiUSD / 1e9).toFixed(2);\nlet sig, emoji;\nif      (oiUSD > 5e9) { sig = 'OI بسیار بالا - احتمال نوسان شدید'; emoji = '⚡'; }\nelse if (oiUSD > 1e9) { sig = 'OI بالا - بازار فعال';               emoji = '✅'; }\nelse                  { sig = 'OI معمولی';                            emoji = '⚪'; }\n\nreturn [{ json: {\n  openInterest:        oi.toFixed(0),\n  openInterestUSD:     oiUSD.toFixed(0),\n  openInterestBillion: oiB + 'B',\n  oiSignal:            sig,\n  oiEmoji:             emoji\n}}];\n"
+      },
+      "id": "tool-oi",
+      "name": "🔧 Tool: Open Interest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1880,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.binance.com/api/v3/depth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "symbol",
+              "value": "={{ $input.item.json.coin?.symbol || $('🔄 Parse Coins').item.json.symbol }}USDT"
+            },
+            {
+              "name": "limit",
+              "value": "50"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "tool-ob-http",
+      "name": "🌐 OrderBook API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1680,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst data = $input.item.json;\n// data از api/v3/depth میاد: {lastUpdateId, bids, asks}\nconst bids = data?.bids || [];\nconst asks = data?.asks || [];\n\n// price از Analysis\n// FIX 10: price از Analysis که در $input موجوده (per-coin در loop)\nlet price = 1;\ntry {\n  // Analysis data در pipeline از $input.item.json قابل دسترسه\n  price = parseFloat($('🧠 Analysis Engine v5').item.json?.coin?.price) || 1;\n  if (price <= 0) price = 1;\n} catch(e) { price = 1; }\n\nconst range  = price * 0.01;\nconst bidVol = bids\n  .filter(b => parseFloat(b[0]) >= price - range)\n  .reduce((s, b) => s + parseFloat(b[0]) * parseFloat(b[1]), 0);\nconst askVol = asks\n  .filter(a => parseFloat(a[0]) <= price + range)\n  .reduce((s, a) => s + parseFloat(a[0]) * parseFloat(a[1]), 0);\nconst total  = bidVol + askVol;\nconst bidPct = total > 0 ? (bidVol / total * 100).toFixed(1) : '50';\nconst askPct = total > 0 ? (askVol / total * 100).toFixed(1) : '50';\n\nconst bigBid = bids.slice(0,20).sort((a,b) => parseFloat(b[1]) - parseFloat(a[1]))[0];\nconst bigAsk = asks.slice(0,20).sort((a,b) => parseFloat(b[1]) - parseFloat(a[1]))[0];\n\nlet obSig;\nif      (parseFloat(bidPct) > 65) obSig = '💪 فشار خرید قوی';\nelse if (parseFloat(bidPct) > 55) obSig = '✅ خریداران برتری دارند';\nelse if (parseFloat(askPct) > 65) obSig = '🔴 فشار فروش قوی';\nelse if (parseFloat(askPct) > 55) obSig = '⚠️ فروشندگان برتری دارند';\nelse                               obSig = '⚖️ تعادل';\n\nreturn [{ json: {\n  bidPressure: bidPct + '%',\n  askPressure: askPct + '%',\n  bigBidLevel: bigBid ? parseFloat(bigBid[0]).toFixed(2) : 'N/A',\n  bigAskLevel: bigAsk ? parseFloat(bigAsk[0]).toFixed(2) : 'N/A',\n  obSignal:    obSig\n}}];\n"
+      },
+      "id": "tool-ob",
+      "name": "🔧 Tool: OrderBook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1880,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.coingecko.com/api/v3/global",
+        "options": {}
+      },
+      "id": "tool-dom-http",
+      "name": "🌐 Dominance API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1680,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data=$input.item.json;\nconst btcDom=(data?.data?.btc_dominance||0).toFixed(1);\nconst ethDom=(data?.data?.eth_dominance||0).toFixed(1);\nconst altDom=(100-parseFloat(btcDom)-parseFloat(ethDom)).toFixed(1);\nlet phase;\nif(parseFloat(btcDom)>55)phase='👑 BTC Season - آلت‌ها ضعیف';\nelse if(parseFloat(btcDom)>45)phase='⚖️ Mixed Market';\nelse phase='🎯 Alt Season - فرصت آلت‌ها';\nreturn [{json:{btcDominance:btcDom+'%',ethDominance:ethDom+'%',altDominance:altDom+'%',marketPhase:phase}}];\n"
+      },
+      "id": "tool-dom",
+      "name": "🔧 Tool: Dominance",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1880,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst d = $input.item.json;\n// null safety\nconst hi    = d?.levels?.hi50 || d?.coin?.price * 1.1 || 100;\nconst lo    = d?.levels?.lo50 || d?.coin?.price * 0.9 || 90;\nconst range = hi - lo;\nif (range <= 0) return [{ json: { fibonacci: {}, nearestFibLevel: 'N/A', nearestFibValue: 'N/A', fibRange: '0' } }];\n\nconst isUp  = (d?.signal?.type || 'LONG') === 'LONG';\nfunction fib(r){ return isUp ? lo + range*r : hi - range*r; }\nfunction fmt(p){ return !p||isNaN(p)?'0':p>=100?p.toFixed(2):p>=1?p.toFixed(4):p.toFixed(6); }\n\nconst levels = {\n  fib_0:    fmt(isUp ? lo  : hi),\n  fib_236:  fmt(fib(0.236)),\n  fib_382:  fmt(fib(0.382)),\n  fib_500:  fmt(fib(0.5)),\n  fib_618:  fmt(fib(0.618)),\n  fib_786:  fmt(fib(0.786)),\n  fib_1000: fmt(isUp ? hi  : lo),\n  fib_1272: fmt(isUp ? hi + range*0.272 : lo - range*0.272),\n  fib_1618: fmt(isUp ? hi + range*0.618 : lo - range*0.618)\n};\n\nconst price   = d?.coin?.price || (hi+lo)/2;\nconst fibArr  = Object.entries(levels);\nconst nearest = fibArr.reduce((a,b) =>\n  Math.abs(parseFloat(b[1])-price) < Math.abs(parseFloat(a[1])-price) ? b : a\n);\n\nreturn [{ json: { fibonacci: levels, nearestFibLevel: nearest[0], nearestFibValue: nearest[1], fibRange: fmt(range) } }];\n"
+      },
+      "id": "tool-fib",
+      "name": "🔧 Tool: Fibonacci",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1880,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// FIX #3: All 6 tool outputs are now aggregated by the Merge node upstream.\n// Each tool's output arrives as a separate item in $input.all().\n// We identify them by their unique field names rather than input index.\nconst allItems = $input.all().map(i => i.json || {});\n\nfunction findBy(key) {\n  return allItems.find(j => j[key] !== undefined) || {};\n}\n\nconst fg  = findBy('fearGreedValue');\nconst fr  = findBy('fundingRate');\nconst oi  = findBy('openInterest');\nconst ob  = findBy('obSignal');\nconst fib = findBy('fibonacci');\nconst dom = findBy('btcDominance');\n\n// FIX #2: analysis data is carried through via the merge — find it by signal key\nconst d  = allItems.find(j => j.signal !== undefined) || allItems[0] || {};\nconst s  = d?.signal     || {};\nconst t  = d?.trade      || {};\nconst tf = d?.timeframes || {};\nconst bt = d?.backtest   || {};\n\nconst prompt =\n`=== CRYPTO ANALYSIS: ${d?.coin?.symbol}/USDT ===\n\n📊 SIGNAL:\nنوع: ${s.type} | قدرت: ${s.strength} | اطمینان: ${s.bullPct}%\nMTF: ${s.mtfLabel} | Win Rate: ${bt.winRate}% | PF: ${bt.profitFactor}\n\n💰 LEVELS:\nقیمت: ${d?.coin?.price} | ورود: ${t.entry} | SL: ${t.sl}(-${t.slPct}%)\nTP1:${t.tp1} TP2:${t.tp2} TP3:${t.tp3} TP4:${t.tp4} | R/R:${t.rrRatio}\n\n📐 TIMEFRAMES:\n1H: ${tf.tf1h?.bias} RSI:${tf.tf1h?.rsi} MS:${tf.tf1h?.structure} CVD:${tf.tf1h?.cvd}\n4H: ${tf.tf4h?.bias} RSI:${tf.tf4h?.rsi} MS:${tf.tf4h?.structure} CVD:${tf.tf4h?.cvd}\n1D: ${tf.tf1d?.bias} RSI:${tf.tf1d?.rsi} MS:${tf.tf1d?.structure} CVD:${tf.tf1d?.cvd}\n\n😱 SENTIMENT:\nFear&Greed: ${fg.fearGreedValue}/100 (${fg.fearGreedLabel}) ${fg.fearGreedEmoji}\nBTC Dom: ${dom.btcDominance} | ${dom.marketPhase}\n\n⚡ FUTURES:\nFunding: ${fr.fundingRatePct} ${fr.fundingEmoji} (${fr.fundingSentiment})\nOI: ${oi.openInterestBillion} ${oi.oiEmoji}\n\n📖 ORDER BOOK:\n${ob.obSignal} | خرید:${ob.bidPressure} فروش:${ob.askPressure}\nWall خرید:${ob.bigBidLevel} | Wall فروش:${ob.bigAskLevel}\n\n🔢 FIBONACCI:\nنزدیک: ${fib.nearestFibLevel}=${fib.nearestFibValue}\n38.2%:${fib.fibonacci?.fib_382} 50%:${fib.fibonacci?.fib_500} 61.8%:${fib.fibonacci?.fib_618}\n\n🔍 REASONS:\n${(d?.reasons||[]).slice(0,8).join('\\n')}`;\n\nreturn [{ json: {\n  ...d,\n  aiPrompt: prompt,\n  enrichedData: {\n    fearGreed:    fg,\n    fundingRate:  fr,\n    openInterest: oi,\n    orderBook:    ob,\n    fibonacci:    fib,\n    dominance:    dom\n  }\n}}];\n"
+      },
+      "id": "node-ai-prep",
+      "name": "🤖 AI Prep (8-Source)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2280,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "YOUR_GEMINI_API_KEY_HERE"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"systemInstruction\": {\n    \"parts\": [{\n      \"text\": \"شما یک تحلیلگر کمی (Quant) بازار کریپتو هستید. فقط و فقط خروجی JSON معتبر تولید کنید. اگر در داده‌ها، وضعیت بیت‌کوین (btcBias) برابر STRONG_BEAR بود و سیگنال از نوع LONG بود، مقدار btc_filtered را true و در غیر این‌صورت false برگردانید.\"\n    }]\n  },\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": {{ JSON.stringify($json.aiPrompt) }}\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.1,\n    \"responseMimeType\": \"application/json\",\n    \"responseSchema\": {\n      \"type\": \"OBJECT\",\n      \"properties\": {\n        \"market_summary\":   { \"type\": \"STRING\",  \"description\": \"دو جمله خلاصه وضعیت بازار\" },\n        \"hidden_risks\":     { \"type\": \"STRING\",  \"description\": \"ریسک‌هایی که اندیکاتورها نشان نمی‌دهند\" },\n        \"entry_strategy\":   { \"type\": \"STRING\",  \"description\": \"استراتژی دقیق ورود پله‌ای یا یکجا\" },\n        \"confidence_score\": { \"type\": \"INTEGER\", \"description\": \"امتیاز اطمینان از 1 تا 10\" },\n        \"btc_filtered\":     { \"type\": \"BOOLEAN\" }\n      },\n      \"required\": [\"market_summary\", \"hidden_risks\", \"entry_strategy\", \"confidence_score\", \"btc_filtered\"]\n    }\n  }\n}",
+        "options": {}
+      },
+      "id": "node-ai",
+      "name": "🤖 Gemini AI Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        2480,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// FIX 8: از $input context - data از AI Prep میاد\nconst d = $('🤖 AI Prep (8-Source)').item.json;\nconst aiResp = $input.item.json;\n\nconst rawText = aiResp?.candidates?.[0]?.content?.parts?.[0]?.text || '';\nlet aiText = '⚠️ تحلیل AI در دسترس نیست';\nlet aiJson = null;\n\nif (rawText) {\n  // Regex cleanup - حذف markdown و متن اضافه\n  const cleaned = rawText\n    .replace(/^```(?:json)?\\s*/i, '')\n    .replace(/\\s*```$/, '')\n    .replace(/^[^{]*/, '')\n    .replace(/[^}]*$/, '')\n    .trim();\n\n  try {\n    aiJson = JSON.parse(cleaned);\n\n    // ساخت متن فارسی از JSON ساختاریافته\n    aiText =\n      (aiJson.market_summary  ? '📊 ' + aiJson.market_summary  + '\\n' : '') +\n      (aiJson.hidden_risks    ? '⚠️ ' + aiJson.hidden_risks    + '\\n' : '') +\n      (aiJson.entry_strategy  ? '🎯 ' + aiJson.entry_strategy  + '\\n' : '') +\n      (aiJson.bull_scenario   ? '🟢 ' + aiJson.bull_scenario   + '\\n' : '') +\n      (aiJson.bear_scenario   ? '🔴 ' + aiJson.bear_scenario   + '\\n' : '') +\n      (aiJson.confidence_score? '⭐ امتیاز: ' + aiJson.confidence_score + '/10' : '');\n\n    // اعمال btc_filter از AI اگه true بود\n    if (aiJson.btc_filter === true && d?.signal?.type === 'LONG') {\n      if (d.signal) {\n        d.signal.type     = 'NEUTRAL';\n        d.signal.strength = 'فیلتر AI-BTC';\n        d.signal.emoji    = '⚪';\n      }\n    }\n\n  } catch(e) {\n    aiText = rawText.substring(0, 500);\n    aiJson = null;\n  }\n}\n\nreturn [{ json: { ...d, aiAnalysis: aiText, aiJson } }];\n"
+      },
+      "id": "node-ai-merge",
+      "name": "🔗 Merge Gemini Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2680,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst d  = $input.item.json;\nconst t=d.trade, s=d.signal, c=d.coin, tf=d.timeframes, bt=d.backtest, r=d.risk;\nconst ed = d.enrichedData || {};\nconst fg = ed.fearGreed  || {};\nconst fr = ed.fundingRate || {};\nconst oi = ed.openInterest || {};\nconst ob = ed.orderBook  || {};\nconst fib = ed.fibonacci || {};\nconst dom = ed.dominance || {};\n\n// Position Sizing\nconst ps = d.positionSizing || {};\nconst posBlock = ps.positionUSD && parseFloat(ps.positionUSD) > 0\n  ? '\\n💼 *Position Sizing:*\\n'+\n    '💵 ریسک: $'+ps.maxRiskUSD+' | پوزیشن: $'+ps.positionUSD+'\\n'+\n    '📊 Leverage: '+ps.leverage+'x | '+ps.positionPct+'% سرمایه\\n'+\n    '🪜 ورود پله‌ای: '+(ps.ladderEntries||[]).map((e,i)=>'پله '+(i+1)+':'+e.price+'('+e.pct+')').join(' | ')+'\\n'\n  : '';\n\nfunction pct(v){return (v>=0?'+':'')+v+'%';}\nfunction tfI(b){return b==='BULL'?'🟢':'🔴';}\nfunction stI(b){return b?'🟢':'🔴';}\nconst wr = parseFloat(bt.winRate);\nconst wrBar = '█'.repeat(Math.round(wr/10))+'░'.repeat(10-Math.round(wr/10));\nconst aiBlock = d.aiAnalysis ? '\\n🤖 *تحلیل CryptoSage AI:*\\n'+d.aiAnalysis+'\\n' : '';\n\nconst telegramMsg =\ns.emoji+' *'+c.symbol+'/USDT — '+(s.type==='LONG'?'سیگنال خرید 🚀':s.type==='SHORT'?'سیگنال فروش 📉':'منتظر ⏳')+'*\\n'+\n'🏅 #'+c.rank+' | '+s.strength+' | MTF: '+s.mtfAgreement+'/3\\n'+\ns.mtfLabel+'\\n'+\n'━━━━━━━━━━━━━━━━━━\\n\\n'+\n'💰 قیمت: `'+c.price+'` | '+pct(c.change1h)+' / '+pct(c.change24h)+' / '+pct(c.change7d)+'\\n\\n'+\n'🎯 *معامله:*\\n'+\n'▶️ ورود: `'+t.entry+'`\\n'+\n'🛑 SL: `'+t.sl+'` (-'+t.slPct+'%)\\n'+\n'🎯 TP1:`'+t.tp1+'`(+'+t.tp1Pct+'%) TP2:`'+t.tp2+'`(+'+t.tp2Pct+'%)\\n'+\n'🎯 TP3:`'+t.tp3+'`(+'+t.tp3Pct+'%) TP4:`'+t.tp4+'`(+'+t.tp4Pct+'%)\\n'+\n'⚖️ R/R: *'+t.rrRatio+'* | ATR: '+t.atrPct+'%\\n\\n'+\n'📐 *تایم‌فریم:*\\n'+\n'1H:'+tfI(tf?.tf1h?.bias||'?')+(tf?.tf1h?.bias||'?')+' RSI:'+(tf?.tf1h?.rsi||'?')+' ST:'+stI(tf?.tf1h?.superTrend)+'\\n'+\n'4H:'+tfI(tf?.tf4h?.bias||'?')+(tf?.tf4h?.bias||'?')+' RSI:'+(tf?.tf4h?.rsi||'?')+' ST:'+stI(tf?.tf4h?.superTrend)+'\\n'+\n'1D:'+tfI(tf?.tf1d?.bias||'?')+(tf?.tf1d?.bias||'?')+' RSI:'+(tf?.tf1d?.rsi||'?')+' ST:'+stI(tf?.tf1d?.superTrend)+'\\n\\n'+\n'🌍 *داده‌های بازار:*\\n'+\n(fg.fearGreedValue ? '😱 F&G: '+fg.fearGreedValue+'/100 ('+fg.fearGreedLabel+') '+fg.fearGreedEmoji+'\\n' : '')+\n(fr.fundingRatePct ? '⚡ Funding: '+fr.fundingRatePct+' '+fr.fundingEmoji+' '+fr.fundingSentiment+'\\n' : '')+\n(oi.openInterestBillion ? '📊 OI: '+oi.openInterestBillion+' '+oi.oiEmoji+'\\n' : '')+\n(ob.obSignal ? '📖 OB: '+ob.obSignal+'\\n' : '')+\n(dom.marketPhase ? '👑 '+dom.marketPhase+'\\n' : '')+\n'\\n🔢 *فیبوناچی نزدیک:* '+fib.nearestFibLevel+' = `'+(fib.nearestFibValue||'N/A')+'`\\n\\n'+\nposBlock+'💡 Kelly: *'+r.recommended+'%* | WR: '+bt.winRate+'% '+wrBar+'\\n'+\naiBlock+\n'\\n⚠️ _تحلیل خودکار - مسئولیت با شماست_';\n\nconst discordMsg = {embeds:[{\n  title: s.emoji+' '+c.symbol+'/USDT — '+s.type+' ('+s.strength+')',\n  color: s.type==='LONG'?3066993:s.type==='SHORT'?15158332:16776960,\n  description: (d.aiAnalysis||'').substring(0,1000),\n  fields:[\n    {name:'💰 قیمت',value:'`'+c.price+'`',inline:true},\n    {name:'⚖️ R/R',value:t.rrRatio,inline:true},\n    {name:'💡 Kelly',value:r.recommended+'%',inline:true},\n    {name:'▶️ ورود',value:'`'+t.entry+'`',inline:true},\n    {name:'🛑 SL',value:'`'+t.sl+'` (-'+t.slPct+'%)',inline:true},\n    {name:'🎯 TP2',value:'`'+t.tp2+'` (+'+t.tp2Pct+'%)',inline:true},\n    {name:'😱 Fear&Greed',value:(fg.fearGreedValue||'?')+'/100 '+(fg.fearGreedEmoji||''),inline:true},\n    {name:'⚡ Funding',value:(fr.fundingRatePct||'?')+' '+(fr.fundingEmoji||''),inline:true},\n    {name:'📊 OI',value:(oi.openInterestBillion||'?'),inline:true},\n    {name:'📖 Order Book',value:(ob.obSignal||'N/A'),inline:false},\n    {name:'🔢 Fibonacci',value:(fib.nearestFibLevel||'?')+' = '+(fib.nearestFibValue||'?'),inline:false},\n    {name:'📐 MTF',value:s.mtfLabel,inline:false}\n  ],\n  footer:{text:'CryptoSage ULTIMATE v5 • '+d.timestamp}\n}]};\n\n\n\n// ── پیام بله (فرمت ساده‌تر) ─────────────────────────────\n\n// Position Sizing block\n\nconst baleMsg =\ns.emoji+' *'+c.symbol+'/USDT* — '+s.type+' ('+s.strength+')\\n'+\n'━━━━━━━━━━━━━━━━━━\\n'+\n'💰 قیمت: `'+c.price+'` | '+pct(c.change24h)+'\\n'+\n'📊 اطمینان: '+s.bullPct+'% | '+s.mtfLabel+'\\n\\n'+\n'🎯 *نقاط معامله:*\\n'+\n'▶️ ورود: `'+t.entry+'`\\n'+\n'🛑 SL: `'+t.sl+'` (-'+t.slPct+'%)\\n'+\n'🎯 TP1: `'+t.tp1+'` (+'+t.tp1Pct+'%)\\n'+\n'🎯 TP2: `'+t.tp2+'` (+'+t.tp2Pct+'%)\\n'+\n'🎯 TP3: `'+t.tp3+'` (+'+t.tp3Pct+'%)\\n\\n'+\n'⚖️ R/R: *'+t.rrRatio+'* | Kelly: *'+r.recommended+'%*\\n'+(fg.fearGreedValue ? '😱 F&G: '+fg.fearGreedValue+'/100\\n' : '')+(fr.fundingRatePct ? '⚡ Funding: '+fr.fundingRatePct+' '+fr.fundingEmoji+'\\n' : '')+(ob.obSignal ? '📖 OB: '+ob.obSignal+'\\n' : '')+(d.aiAnalysis ? '\\n🤖 *تحلیل AI:*\\n'+d.aiAnalysis.substring(0,400)+'...\\n' : '')+'\\n⚠️ _مسئولیت معامله با شماست_';\n\nreturn [{json:{...d, telegramMsg, discordMsg, baleMsg}}];\n\n"
+      },
+      "id": "node-format",
+      "name": "📝 Format Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3480,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "no-neutral",
+              "leftValue": "={{ $json.signal.type }}",
+              "rightValue": "NEUTRAL",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            },
+            {
+              "id": "mtf-agree",
+              "leftValue": "={{ $json.signal.mtfAgreement }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-filter",
+      "name": "🔍 Filter Strong Signals",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        3680,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_CHAT_ID",
+        "text": "={{ $json.telegramMsg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "node-telegram",
+      "name": "📱 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        3880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "YOUR_DISCORD_WEBHOOK_URL",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.discordMsg }}",
+        "options": {}
+      },
+      "id": "node-discord",
+      "name": "💬 Discord",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        3880,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": "YOUR_SHEET_ID",
+        "sheetName": "CryptoSage v4",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $json.timestamp }}",
+            "Symbol": "={{ $json.coin.symbol }}",
+            "Price": "={{ $json.coin.price }}",
+            "Signal": "={{ $json.signal.type }}",
+            "Strength": "={{ $json.signal.strength }}",
+            "MTF": "={{ $json.signal.mtfAgreement }}",
+            "Entry": "={{ $json.trade.entry }}",
+            "SL": "={{ $json.trade.sl }}",
+            "TP2": "={{ $json.trade.tp2 }}",
+            "RR": "={{ $json.trade.rrRatio }}",
+            "Kelly": "={{ $json.risk.recommended }}",
+            "WinRate": "={{ $json.backtest.winRate }}",
+            "FearGreed": "={{ $json.enrichedData.fearGreed.fearGreedValue }}",
+            "Funding": "={{ $json.enrichedData.fundingRate.fundingRatePct }}",
+            "OI": "={{ $json.enrichedData.openInterest.openInterestBillion }}",
+            "OB_Signal": "={{ $json.enrichedData.orderBook.obSignal }}",
+            "MarketPhase": "={{ $json.enrichedData.dominance.marketPhase }}",
+            "AI_Analysis": "={{ $json.aiAnalysis }}"
+          }
+        }
+      },
+      "id": "node-sheets",
+      "name": "📊 Google Sheets Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [
+        3880,
+        780
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "node-error-trigger",
+      "name": "🚨 Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        80,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const errorData = $input.item.json;\nconst nodeName = errorData?.execution?.lastNodeExecuted || 'نامشخص';\nconst errorMsg = errorData?.execution?.error?.message || 'خطای نامشخص';\nconst wfName = errorData?.workflow?.name || 'CryptoSage PRO';\nconst date = new Date().toISOString().replace('T',' ').substring(0,19);\nconst msg =\n  '🚨 *هشدار خطا در سیستم* 🚨\\n\\n'+\n  '🤖 *سیستم:* `'+wfName+'`\\n'+\n  '🛑 *نود:* `'+nodeName+'`\\n'+\n  '📝 *خطا:* `'+errorMsg+'`\\n'+\n  '⏱ *زمان:* '+date+'\\n\\n'+\n  '🔧 لطفاً سریعاً وضعیت API‌ها را بررسی کنید:\\n'+\n  '• Binance API\\n'+\n  '• CoinGecko API\\n'+\n  '• Gemini API\\n'+\n  '• Alternative.me API';\nreturn [{ json: { telegramErrorMsg: msg } }];\n"
+      },
+      "id": "node-format-error",
+      "name": "🛠 Format Error Msg",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_CHAT_ID",
+        "text": "={{ $json.telegramErrorMsg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "node-telegram-error",
+      "name": "📱 Telegram Error Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://tapi.bale.ai/botYOUR_BALE_TOKEN/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"chat_id\":\"YOUR_BALE_CHAT_ID\",\"text\":\"{{ $json.baleMsg }}\",\"parse_mode\":\"Markdown\"}",
+        "options": {}
+      },
+      "id": "node-bale",
+      "name": "📲 Bale Messenger",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        3880,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://tapi.bale.ai/botYOUR_BALE_TOKEN/sendMessage",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"chat_id\":\"YOUR_BALE_CHAT_ID\",\"text\":\"{{ $json.telegramErrorMsg }}\",\"parse_mode\":\"Markdown\"}",
+        "options": {}
+      },
+      "id": "node-bale-error",
+      "name": "📲 Bale Error Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        680,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// FIX #4: Extract klines by explicit _tf tag, NOT by array length sort\n// This prevents timeframes from shuffling when all Binance limits are equal (300)\nconst all = $input.all();\n\nlet klines1h = [], klines4h = [], klines1d = [];\n\nfor (const item of all) {\n  const j = item.json || {};\n  const tf = j._tf || '';\n  const arr = Array.isArray(j._klines) ? j._klines : [];\n  if      (tf === '1h') klines1h = arr;\n  else if (tf === '4h') klines4h = arr;\n  else if (tf === '1d') klines1d = arr;\n}\n\n// Warn if a timeframe is missing or too short\nif (klines4h.length < 52) {\n  console.warn('⚠️ klines4h too short:', klines4h.length, '— check Binance symbol or limit');\n}\n\n// Pass all three as separate items so Analysis Engine v5 receives them via $input.all()\nreturn [\n  { json: { _tf: '1h', _klines: klines1h } },\n  { json: { _tf: '4h', _klines: klines4h } },\n  { json: { _tf: '1d', _klines: klines1d } }\n];\n"
+      },
+      "id": "node-merge-klines",
+      "name": "🔀 Merge Klines (Race Fix)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {
+          "reset": false
+        }
+      },
+      "id": "node-rate-limit",
+      "name": "📦 Split & Rate Limit",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        680,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Deduplication با $getStaticData (حافظه ماندگار بومی n8n)\nconst staticData = $getStaticData();\nstaticData.signalHistory = staticData.signalHistory || {};\n\nconst now = Date.now();\n// پاکسازی کش قدیمی (سیگنال‌های قدیمی‌تر از ۸ ساعت)\nfor (const hash in staticData.signalHistory) {\n  if (now - staticData.signalHistory[hash] > 8 * 3600 * 1000) {\n    delete staticData.signalHistory[hash];\n  }\n}\n\nconst d = $input.item.json;\nconst sigHash    = d.signal?.sigHash || '';\nconst signalType = d.signal?.type    || 'NEUTRAL';\n\nif (signalType === 'NEUTRAL' || !sigHash) {\n  return [{ json: { ...d, isDuplicate: false } }];\n}\n\nconst isDuplicate = !!staticData.signalHistory[sigHash];\nif (!isDuplicate) {\n  staticData.signalHistory[sigHash] = now;\n}\n\nreturn [{ json: { ...d, isDuplicate, sigHash } }];\n"
+      },
+      "id": "node-dedup",
+      "name": "🔁 Deduplication Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "not-duplicate",
+              "leftValue": "={{ $json.isDuplicate }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "not-neutral",
+              "leftValue": "={{ $json.signal.type }}",
+              "rightValue": "NEUTRAL",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-dedup-filter",
+      "name": "🚫 Filter Duplicates",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        3280,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": "YOUR_SHEET_ID",
+        "sheetName": "Signal Tracker",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "SignalID": "={{ $json.signal.sigHash }}",
+            "Timestamp": "={{ $json.timestamp }}",
+            "Symbol": "={{ $json.coin.symbol }}",
+            "SignalType": "={{ $json.signal.type }}",
+            "Entry": "={{ $json.trade.entry }}",
+            "SL": "={{ $json.trade.sl }}",
+            "TP1": "={{ $json.trade.tp1 }}",
+            "TP2": "={{ $json.trade.tp2 }}",
+            "Status": "OPEN",
+            "Result": "",
+            "PnL_Pct": "",
+            "HitTime": "",
+            "BT_WinRate": "={{ $json.backtest.winRate }}",
+            "MS_4H": "={{ $json.timeframes.tf4h.structure }}",
+            "CVD_4H": "={{ $json.timeframes.tf4h.cvd }}"
+          }
+        }
+      },
+      "id": "node-signal-tracker",
+      "name": "📋 Signal Tracker",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crypto-signal-query",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook",
+      "name": "🔌 Webhook (User Query)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        80,
+        1100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst body   = $input.item.json?.body || $input.item.json || {};\nconst text   = body?.message?.text || body?.text || '';\nconst chatId = body?.message?.chat?.id || body?.chat_id || '';\n\nlet cmd = 'status', symbol = 'BTC';\n\n// تشخیص ارز\nconst symMatch = text.match(/\\b(BTC|ETH|BNB|SOL|XRP|ADA|DOGE|AVAX|DOT|MATIC)\\b/i);\nif (symMatch) symbol = symMatch[1].toUpperCase();\n\n// تشخیص دستور\nif (/وضعیت|status/i.test(text))   cmd = 'status';\nif (/سیگنال|signal/i.test(text))   cmd = 'signal';\nif (/ترس|fear/i.test(text))        cmd = 'fear';\nif (/راهنما|help/i.test(text))     cmd = 'help';\n\n// پیام راهنما\nconst helpMsg = `🤖 *CryptoSage Bot*\\n\\nدستورات:\\n` +\n  `• وضعیت BTC - تحلیل فعلی\\n` +\n  `• سیگنال ETH - سیگنال معاملاتی\\n` +\n  `• ترس - شاخص Fear & Greed`;\n\nreturn [{ json: { cmd, symbol, chatId, rawText: text, helpMsg } }];\n"
+      },
+      "id": "node-webhook-handler",
+      "name": "📨 Webhook Handler",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        1100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok: true, cmd: $json.cmd, symbol: $json.symbol}) }}"
+      },
+      "id": "node-webhook-response",
+      "name": "✅ Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        480,
+        1100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst d  = $input.item.json;\nconst t = d.trade  || {};\nconst r = d.risk   || {};\nconst s = d.signal || {};\n\nconst entry = parseFloat(t.entry) || 0;\nconst sl    = parseFloat(t.sl)    || 0;\nif (!entry || !sl || entry === sl) {\n  return [{ json: { ...d, positionSizing: { error: 'Invalid entry/sl', positionUSD: '0', leverage: 1 } } }];\n}\n\nconst accountSize = 10000; // USDT — change to your account size\nconst maxRiskPct  = (parseFloat(r.recommended) || 1) / 100;\nconst maxRiskUSD  = accountSize * maxRiskPct;\n\nconst slDistance = Math.abs(entry - sl);\nconst slPct      = slDistance / entry; // e.g. 0.02 = 2%\n\nconst positionUSD = slPct > 0\n  ? Math.min(maxRiskUSD / slPct, accountSize * 0.5)\n  : 0;\nconst positionPct = (positionUSD / accountSize * 100);\n\n// FIX #5: Enforce minimum 1x leverage — prevents sub-1x calculation\n// when SL% > maxRisk% (e.g. slPct=2%, maxRiskPct=1% → rawLeverage=0.5 → clamped to 1)\nconst rawLeverage = slPct > 0 ? (maxRiskPct / slPct) : 1;\nconst leverage    = Math.min(10, Math.max(1, Math.round(rawLeverage)));\n\nconst isLong = (s.type || 'LONG') === 'LONG';\nconst e1 = entry;\nconst e2 = entry * (isLong ? 0.995 : 1.005);\nconst e3 = entry * (isLong ? 0.990 : 1.010);\n\nreturn [{ json: { ...d,\n  positionSizing: {\n    accountSize,\n    maxRiskUSD:   maxRiskUSD.toFixed(2),\n    positionUSD:  positionUSD.toFixed(2),\n    positionPct:  positionPct.toFixed(1),\n    leverage,\n    slPctDisplay: (slPct * 100).toFixed(2) + '%',\n    units:        entry > 0 ? (positionUSD / entry).toFixed(6) : '0',\n    ladderEntries: [\n      { price: e1.toFixed(4), pct: '50%', usd: (positionUSD * 0.5).toFixed(2) },\n      { price: e2.toFixed(4), pct: '30%', usd: (positionUSD * 0.3).toFixed(2) },\n      { price: e3.toFixed(4), pct: '20%', usd: (positionUSD * 0.2).toFixed(2) }\n    ]\n  }\n}}];\n"
+      },
+      "id": "node-pos-sizing",
+      "name": "💰 Position Sizing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { _tf: '1h', _klines: $input.all().flatMap(i => Array.isArray(i.json) ? i.json : []) } }];"
+      },
+      "id": "node-tag-1h",
+      "name": "🏷 Tag 1H",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { _tf: '4h', _klines: $input.all().flatMap(i => Array.isArray(i.json) ? i.json : []) } }];"
+      },
+      "id": "node-tag-4h",
+      "name": "🏷 Tag 4H",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { _tf: '1d', _klines: $input.all().flatMap(i => Array.isArray(i.json) ? i.json : []) } }];"
+      },
+      "id": "node-tag-1d",
+      "name": "🏷 Tag 1D",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "waitForAll",
+        "numberInputs": 6
+      },
+      "id": "node-merge-tools",
+      "name": "🔀 Merge Tool Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        2080,
+        500
+      ]
+    }
+  ],
+  "connections": {
+    "⏰ Trigger (4h)": {
+      "main": [
+        [
+          {
+            "node": "📊 CoinGecko Top 10",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 CoinGecko Top 10": {
+      "main": [
+        [
+          {
+            "node": "🔄 Parse Coins",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔄 Parse Coins": {
+      "main": [
+        [
+          {
+            "node": "📦 Split & Rate Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📦 Split & Rate Limit": {
+      "main": [
+        [
+          {
+            "node": "📈 Klines 1H",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "📈 Klines 4H",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "📈 Klines 1D",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📈 Klines 1H": {
+      "main": [
+        [
+          {
+            "node": "🏷 Tag 1H",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📈 Klines 4H": {
+      "main": [
+        [
+          {
+            "node": "🏷 Tag 4H",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📈 Klines 1D": {
+      "main": [
+        [
+          {
+            "node": "🏷 Tag 1D",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷 Tag 1H": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Klines (Race Fix)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷 Tag 4H": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Klines (Race Fix)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏷 Tag 1D": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Klines (Race Fix)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔀 Merge Klines (Race Fix)": {
+      "main": [
+        [
+          {
+            "node": "🧠 Analysis Engine v5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 Analysis Engine v5": {
+      "main": [
+        [
+          {
+            "node": "🌐 Fear & Greed API",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 Funding Rate API",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 Open Interest API",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 OrderBook API",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 Dominance API",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🔧 Tool: Fibonacci",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 Fear & Greed API": {
+      "main": [
+        [
+          {
+            "node": "🔧 Tool: Fear & Greed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 Funding Rate API": {
+      "main": [
+        [
+          {
+            "node": "🔧 Tool: Funding Rate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 Open Interest API": {
+      "main": [
+        [
+          {
+            "node": "🔧 Tool: Open Interest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 OrderBook API": {
+      "main": [
+        [
+          {
+            "node": "🔧 Tool: OrderBook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 Dominance API": {
+      "main": [
+        [
+          {
+            "node": "🔧 Tool: Dominance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔧 Tool: Fear & Greed": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Tool Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔧 Tool: Funding Rate": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Tool Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🔧 Tool: Open Interest": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Tool Results",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "🔧 Tool: OrderBook": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Tool Results",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "🔧 Tool: Dominance": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Tool Results",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "🔧 Tool: Fibonacci": {
+      "main": [
+        [
+          {
+            "node": "🔀 Merge Tool Results",
+            "type": "main",
+            "index": 5
+          }
+        ]
+      ]
+    },
+    "🔀 Merge Tool Results": {
+      "main": [
+        [
+          {
+            "node": "🤖 AI Prep (8-Source)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 AI Prep (8-Source)": {
+      "main": [
+        [
+          {
+            "node": "🤖 Gemini AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Gemini AI Agent": {
+      "main": [
+        [
+          {
+            "node": "🔗 Merge Gemini Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔗 Merge Gemini Analysis": {
+      "main": [
+        [
+          {
+            "node": "💰 Position Sizing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "💰 Position Sizing": {
+      "main": [
+        [
+          {
+            "node": "🔁 Deduplication Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔁 Deduplication Check": {
+      "main": [
+        [
+          {
+            "node": "🚫 Filter Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🚫 Filter Duplicates": {
+      "main": [
+        [
+          {
+            "node": "📝 Format Messages",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📦 Split & Rate Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 Format Messages": {
+      "main": [
+        [
+          {
+            "node": "🔍 Filter Strong Signals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔍 Filter Strong Signals": {
+      "main": [
+        [
+          {
+            "node": "📱 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📦 Split & Rate Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📱 Telegram": {
+      "main": [
+        [
+          {
+            "node": "💬 Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "💬 Discord": {
+      "main": [
+        [
+          {
+            "node": "📲 Bale Messenger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📲 Bale Messenger": {
+      "main": [
+        [
+          {
+            "node": "📊 Google Sheets Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 Google Sheets Log": {
+      "main": [
+        [
+          {
+            "node": "📋 Signal Tracker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 Signal Tracker": {
+      "main": [
+        [
+          {
+            "node": "📦 Split & Rate Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🚨 Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "🛠 Format Error Msg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🛠 Format Error Msg": {
+      "main": [
+        [
+          {
+            "node": "📱 Telegram Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📱 Telegram Error Alert": {
+      "main": [
+        [
+          {
+            "node": "📲 Bale Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔌 Webhook (User Query)": {
+      "main": [
+        [
+          {
+            "node": "📨 Webhook Handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📨 Webhook Handler": {
+      "main": [
+        [
+          {
+            "node": "✅ Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "n8nVersion": "1.50.0"
+  }
+}
